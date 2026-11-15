@@ -81,6 +81,35 @@ export function retained($entities: HassEntities, $lastKnown: Record<string, Ret
   return { state: '', stale: false, at: null };
 }
 
+/**
+ * Whether the Tesla is asleep, and since when.
+ *
+ * Primary signal is the vehicle's connectivity sensor (`on` = online). Since late 2026
+ * tesla_fleet no longer blanks entities while the car sleeps — cabin temperature, climate
+ * mode etc. simply freeze at their last value (e.g. `heat_cool` / 21 °C from a
+ * preconditioning run just before parking). So "battery went unknown" is no longer a
+ * usable asleep test; it is kept only as a fallback when no connectivity entity exists.
+ */
+export function teslaSleep(
+  $entities: HassEntities,
+  $lastKnown: Record<string, RetainedState>,
+  onlineId: string,
+  batteryId: string,
+): { asleep: boolean; since: number | null } {
+  const online = onlineId ? $entities[onlineId] : undefined;
+  if (online) {
+    if (online.state === 'on') return { asleep: false, since: null };
+    if (online.state === 'off') {
+      const at = Date.parse(online.last_changed);
+      return { asleep: true, since: Number.isFinite(at) ? at : null };
+    }
+    /* unknown/unavailable: the integration itself can't see the car — treat as asleep. */
+    return { asleep: true, since: $lastKnown[batteryId]?.at ?? null };
+  }
+  const asleep = !isUsableState($entities[batteryId]?.state) && !!$lastKnown[batteryId];
+  return { asleep, since: asleep ? ($lastKnown[batteryId]?.at ?? null) : null };
+}
+
 let conn: Connection | null = null;
 
 export async function connect(url: string, token: string) {

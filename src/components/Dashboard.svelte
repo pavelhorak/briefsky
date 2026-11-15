@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Weather } from '../providers/Provider';
   import WeatherSummaryTile from './WeatherSummaryTile.svelte';
-  import { entities, lastKnown, retained, isUsableState, callService } from '../HomeAssistant';
+  import { entities, lastKnown, retained, isUsableState, callService, teslaSleep } from '../HomeAssistant';
   import { configuration, loadConfiguration, storeConfiguration } from '../Configuration';
   import Icon from '@iconify/svelte';
   import SensorTile from './primitives/SensorTile.svelte';
@@ -47,8 +47,12 @@
      so the press sends turn_on, which also wakes the car. */
   const climateIsOn = (state: string | undefined) => !!state && state !== 'off' && isUsableState(state);
 
+  /* While asleep the climate entity is frozen at its pre-sleep mode (often `heat_cool` from
+     preconditioning), so it must read as off — the car is not conditioning anything. */
+  const teslaClimateIsOn = (state: string | undefined) => !teslaAsleep && climateIsOn(state);
+
   const toggleTeslaClimate = async () => {
-    const on = climateIsOn($entities[ids.teslaClimate]?.state);
+    const on = teslaClimateIsOn($entities[ids.teslaClimate]?.state);
     await callService('climate', on ? 'turn_off' : 'turn_on', { entity_id: ids.teslaClimate });
   };
 
@@ -62,7 +66,12 @@
   /* Tesla state is read through `retained` so a sleeping car keeps showing its last
      known charge/cabin readings instead of blanking to '--'. See HomeAssistant.ts. */
   $: teslaState = (id: string) => retained($entities, $lastKnown, id).state;
-  $: teslaAsleep = !isUsableState($entities[ids.teslaBattery]?.state) && !!$lastKnown[ids.teslaBattery];
+  $: teslaSleepInfo = teslaSleep($entities, $lastKnown, ids.teslaOnline, ids.teslaBattery);
+  $: teslaAsleep = teslaSleepInfo.asleep;
+  /* "as of HH:mm" for readings that froze when the car fell asleep. */
+  $: teslaAsOf = teslaAsleep && teslaSleepInfo.since
+    ? new Date(teslaSleepInfo.since).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+    : '';
 
   $: cablePlugged = teslaState(ids.teslaChargingCable) === 'on';
   $: isCharging = teslaState(ids.teslaCharging).toLowerCase() === 'charging';
@@ -123,7 +132,7 @@
             id: 'p-icon-tesla-temp',
             icon: 'mdi:thermometer',
             iconClass: 'text-gray-800 dark:text-gray-50',
-            tooltip: 'Interior Temperature',
+            tooltip: teslaAsOf ? `Interior Temperature (asleep, as of ${teslaAsOf})` : 'Interior Temperature',
             value: formatTemperature(parseFloat(teslaState(ids.teslaInteriorTemp) || 'x')),
             unit: '°C'
           }
@@ -341,7 +350,7 @@
           <div class="text-5xl font-normal leading-none">{formatPercentage(parseFloat(teslaState(ids.teslaBattery) || 'x'))}<span class="text-2xl opacity-50 ml-1">%</span></div>
         </div>
         <div>
-          <div class="text-xs opacity-50 uppercase tracking-widest mb-1">Cabin</div>
+          <div class="text-xs opacity-50 uppercase tracking-widest mb-1">Cabin{#if teslaAsOf}<span class="normal-case tracking-normal"> · {teslaAsOf}</span>{/if}</div>
           <div class="text-5xl font-normal leading-none">{formatTemperature(parseFloat(teslaState(ids.teslaInteriorTemp) || 'x'))}<span class="text-2xl opacity-50 ml-1">°C</span></div>
         </div>
         <div>
@@ -363,7 +372,7 @@
         { entity: ids.dhwStatus, label: 'Hot Water', onIcon: 'mdi:water-boiler', offIcon: 'mdi:water-boiler-off',
           isOn: (s: string | undefined) => s === 'ProducingHeat', action: () => boostHotWater() },
         { entity: ids.teslaClimate, label: 'Car Climate', onIcon: 'mdi:air-conditioner', offIcon: 'mdi:air-conditioner',
-          isOn: climateIsOn, action: () => toggleTeslaClimate() },
+          isOn: (s: string | undefined) => !teslaAsleep && climateIsOn(s), action: () => toggleTeslaClimate() },
         { entity: ids.garageDoor, label: 'Door', onIcon: 'mdi:garage-open-variant', offIcon: 'mdi:garage-variant', action: () => toggleEntity(ids.garageDoor) },
         { entity: ids.gateOpen, label: 'Gate', onIcon: 'mdi:gate-open', offIcon: 'mdi:gate', action: () => {
             const isOpen = $entities[ids.gateOpen]?.state === 'on';

@@ -77,6 +77,8 @@ export interface EntityIds {
   teslaTrunk: string;
   teslaFrunk: string;
   teslaWindows: string;
+  /** Connectivity sensor: 'on' = online, 'off' = asleep. The only reliable asleep signal — other entities freeze at their last value. */
+  teslaOnline: string;
   // Climate (HVAC)
   hvacClimate: string;
   hvacActive: string;
@@ -145,6 +147,7 @@ export const DEFAULT_ENTITY_IDS: EntityIds = {
   teslaTrunk: 'cover.juniper_kufor',
   teslaFrunk: 'cover.juniper_kufor_2',
   teslaWindows: 'cover.juniper_windows',
+  teslaOnline: 'binary_sensor.juniper_stav',
   hvacClimate: 'climate.circa',
   hvacActive: 'binary_sensor.circa_status',
   fireplaceSwitch: 'switch.circa_fireplace_mode',

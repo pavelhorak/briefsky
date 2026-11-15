@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { entities, lastKnown, retained, isUsableState, callService } from '../HomeAssistant';
+  import { entities, lastKnown, retained, isUsableState, callService, teslaSleep } from '../HomeAssistant';
   import { configuration } from '../Configuration';
   import Icon from '@iconify/svelte';
   import { Button, Toggle } from 'flowbite-svelte';
@@ -24,18 +24,23 @@
   /* Live-only readers — never fall back. Charging telemetry that is stale is simply
      wrong, so it should read '--' rather than replay the last session's numbers. */
   function liveNum(id: string, fallback = 0): number {
+    if (asleep) return fallback; /* tesla_fleet freezes values while asleep — not live */
     const s = $entities[id]?.state;
     const v = parseFloat(isUsableState(s) ? (s as string) : '');
     return Number.isFinite(v) ? v : fallback;
   }
   function liveStr(id: string): string {
+    if (asleep) return '';
     const s = $entities[id]?.state;
     return isUsableState(s) ? (s as string) : '';
   }
 
-  /* Asleep = the vehicle's own state entity has gone unknown but we have history for it. */
-  $: asleep = !isUsableState($entities[ids.teslaBattery]?.state) && !!$lastKnown[ids.teslaBattery];
-  $: asleepSince = $lastKnown[ids.teslaBattery]?.at ?? null;
+  /* Asleep per the car's connectivity sensor — see teslaSleep() in HomeAssistant.ts. */
+  $: sleepInfo = teslaSleep($entities, $lastKnown, ids.teslaOnline, ids.teslaBattery);
+  $: asleep = sleepInfo.asleep;
+  $: asleepSince = sleepInfo.since;
+  /* The climate entity keeps its pre-sleep mode while asleep; the car is not conditioning. */
+  $: climateOn = !asleep && !!climate && isUsableState(climate.state) && climate.state !== 'off';
 
   /* `now` is an explicit parameter, not a closure read: Svelte only tracks the variables
      named in the template expression, so reading nowTick inside the body would freeze
@@ -125,7 +130,7 @@
   }
   async function toggleClimate() {
     if (!climate) return;
-    const service = climate.state === 'off' ? 'turn_on' : 'turn_off';
+    const service = climateOn ? 'turn_off' : 'turn_on';
     await callService('climate', service, { entity_id: ids.teslaClimate });
   }
   async function toggleSwitch(entity_id: string) {
@@ -221,12 +226,12 @@
       <h2 class="text-xl font-bold mb-4 flex items-center gap-2">
         <Icon icon="mdi:air-conditioner" />
         Climate
-        <span class="ml-auto text-sm font-medium opacity-60">{climate?.state?.toUpperCase() || 'UNKNOWN'}</span>
+        <span class="ml-auto text-sm font-medium opacity-60">{asleep ? 'OFF' : climate?.state?.toUpperCase() || 'UNKNOWN'}</span>
       </h2>
 
       <div class="flex items-center justify-around mb-4 gap-2">
         <div class="text-center">
-          <div class="text-xs uppercase opacity-60 font-bold">Inside</div>
+          <div class="text-xs uppercase opacity-60 font-bold">Inside{#if asleep && asleepLabel}<span class="normal-case font-normal"> · {asleepLabel}</span>{/if}</div>
           <div class="text-3xl font-light">{formatTemperature(insideTemp)}°</div>
         </div>
         <Icon icon="mdi:swap-horizontal" class="text-2xl opacity-40" />
@@ -249,7 +254,7 @@
 
         <div class="grid grid-cols-2 gap-2">
           <Button color="alternative" class="border-gray-800 dark:border-gray-50 text-gray-800 dark:text-gray-50" on:click={toggleClimate}>
-            {climate.state === 'off' ? 'Start' : 'Stop'}
+            {climateOn ? 'Stop' : 'Start'}
           </Button>
           <button onclick={() => toggleSwitch(ids.teslaDefrost)} class="flex items-center justify-center gap-2 rounded-lg border border-gray-800 dark:border-gray-50 py-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors {defrost ? 'bg-gray-800 dark:bg-gray-50 text-gray-50 dark:text-gray-800' : ''}">
             <Icon icon="mdi:snowflake-melt" class="text-lg" />
