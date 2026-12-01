@@ -3,6 +3,12 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { VitePWA } from 'vite-plugin-pwa';
 
 import * as child_process from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { createRequire } from 'module';
+import { getIcons } from '@iconify/utils';
+
+const require = createRequire(import.meta.url);
 
 /* Get commit id */
 let commitId: string;
@@ -36,6 +42,51 @@ function emitVersionFile() {
   };
 }
 
+/* Bundles the icons the app uses, so nothing is fetched from api.iconify.design at runtime:
+   the panel renders complete with the internet down, and a cold load contacts no third party.
+
+   Icon names are found by scanning src/ for 'prefix:name' string literals, then subset out
+   of the matching @iconify-json/<prefix> package. An icon whose name is assembled at runtime
+   (not a literal) would be missed and silently fall back to the online API — keep names literal.
+   The scan runs when the module is first loaded, so in dev a newly added icon is fetched
+   online until the dev server restarts. */
+const ICONS_ID = 'virtual:briefsky-icons';
+function bundleIcons() {
+  const walk = (dir: string): string[] =>
+    fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+      const p = path.join(dir, e.name);
+      return e.isDirectory() ? walk(p) : /\.(svelte|ts)$/.test(e.name) ? [p] : [];
+    });
+  return {
+    name: 'briefsky-bundle-icons',
+    resolveId(id: string) {
+      return id === ICONS_ID ? '\0' + ICONS_ID : undefined;
+    },
+    load(id: string) {
+      if (id !== '\0' + ICONS_ID) return undefined;
+      const wanted = new Map<string, Set<string>>();
+      for (const file of walk(path.resolve(__dirname, 'src'))) {
+        for (const m of fs.readFileSync(file, 'utf8').matchAll(/['"`]([a-z0-9]+(?:-[a-z0-9]+)*):([a-z0-9]+(?:-[a-z0-9]+)*)['"`]/g)) {
+          if (!wanted.has(m[1])) wanted.set(m[1], new Set());
+          wanted.get(m[1])!.add(m[2]);
+        }
+      }
+      const collections = [];
+      for (const [prefix, names] of wanted) {
+        let data;
+        try {
+          data = require(`@iconify-json/${prefix}/icons.json`);
+        } catch {
+          continue; /* not an icon set (e.g. 'sensor:foo') or its package is not installed */
+        }
+        const subset = getIcons(data, [...names]);
+        if (subset) collections.push(subset);
+      }
+      return `export default ${JSON.stringify(collections)};`;
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig({
   base: '',
@@ -46,6 +97,7 @@ export default defineConfig({
   },
   plugins: [
     svelte(),
+    bundleIcons(),
     emitVersionFile(),
     VitePWA({
       registerType: 'autoUpdate',

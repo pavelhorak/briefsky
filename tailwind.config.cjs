@@ -12,8 +12,10 @@ const config = {
       sm: '480px',
       md: '768px',
       lg: '976px',
-      // Landscape breakpoint: matches typical tablet landscape widths
-      'landscape': { raw: '(min-aspect-ratio: 4/3) and (min-width: 976px)' },
+      // Kiosk breakpoint: wide viewports get the fixed full-screen grid, everything else the stacked layout.
+      // Must NOT be called `landscape` — Tailwind's built-in orientation variant of that name shadows it.
+      // Keep in sync with the media query in src/app.postcss and KIOSK_QUERY in src/App.svelte.
+      'kiosk': { raw: '(min-aspect-ratio: 5/4) and (min-width: 800px) and (min-height: 500px)' },
     },
     extend: {
       gridTemplateColumns: {

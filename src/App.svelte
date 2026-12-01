@@ -36,12 +36,18 @@
 
   let inactivityTimeout: number | undefined;
 
+  /* Detail pages fall back to the dashboard after 15 s without input — but only on a wall
+     panel (touch screen, tablet-sized). On a phone or a desktop the timeout just interrupts
+     reading. Settings never auto-closes: it would discard half-typed values. */
+  const AUTO_CLOSE_MS = 15000;
+  const panelQuery = window.matchMedia('(pointer: coarse) and (min-width: 500px) and (min-height: 500px)');
+
   function resetInactivityTimer() {
     clearTimeout(inactivityTimeout);
-    if (activeDetails) {
+    if (activeDetails && activeDetails !== 'settings' && panelQuery.matches) {
       inactivityTimeout = setTimeout(() => {
         closeAllDetails();
-      }, 15000);
+      }, AUTO_CLOSE_MS);
     }
   }
 
@@ -72,13 +78,18 @@
     applyTheme($configuration.theme);
   });
 
+  /* Drives the stacked-dashboard root font size — see app.postcss */
+  $effect(() => {
+    document.documentElement.classList.toggle('on-dashboard', !activeDetails);
+  });
+
   async function refresh() {
     clearTimeout(refreshTimeout);
     try {
       weather = await provider.fetch();
       error = undefined;
     } catch (err) {
-      weather = undefined;
+      /* Keep showing the last good forecast — the dashboard marks it as stale via `error`. */
       error = err instanceof Error ? err.message : String(err);
     }
     refreshTimeout = setTimeout(refresh, $configuration.refreshInterval * 1000);
@@ -94,49 +105,57 @@
     darkMediaQuery.addEventListener('change', onThemeChange);
 
     // Inactivity listeners
-    const activities = ['mousemove', 'mousedown', 'click', 'scroll', 'touchstart'];
+    /* Capture phase: `scroll` does not bubble out of the overlay's own scroller. */
+    const activities = ['mousemove', 'pointerdown', 'click', 'scroll', 'wheel', 'touchstart', 'keydown'];
     activities.forEach(event => {
-      window.addEventListener(event, resetInactivityTimer);
+      window.addEventListener(event, resetInactivityTimer, { capture: true, passive: true });
     });
 
-    const init = async () => {
-      // Home Assistant Connection
-      console.log('App: Initializing Home Assistant connection...');
-      if ($configuration.haUrl && $configuration.haToken) {
-        await connect($configuration.haUrl, $configuration.haToken);
-        /* Backfill last-known values so a sleeping car / offline inverter still shows its
-           last reading on a cold load, instead of a blank tile. */
-        const ids = $configuration.entityIds;
-        void seedRetainedFromHistory([
-          ids.teslaBattery, ids.teslaRange, ids.teslaInteriorTemp, ids.teslaOutsideTemp,
-          ids.teslaCharging, ids.teslaChargingCable, ids.teslaLock, ids.teslaChargeLimit,
-        ]);
-      } else {
-        console.warn('App: HA URL or Token missing from config', { url: $configuration.haUrl, token: $configuration.haToken ? 'PRESENT' : 'MISSING' });
+    /* Home Assistant and weather start independently: a slow or unreachable HA must not
+       hold the forecast back (and vice versa). */
+    const initHomeAssistant = async () => {
+      if (!$configuration.haUrl || !$configuration.haToken) {
+        console.warn('App: HA URL or token missing from config');
       }
-
-      location = ($configuration.providerFactory.requiresLocation && ($configuration.location || (await Location.fromGeolocation()))) || undefined;
-      provider = $configuration.providerFactory.fromParams($configuration.providerParams, location) || new OpenMeteoProvider(location || $configuration.location!);
-
-      refresh();
+      await connect($configuration.haUrl, $configuration.haToken);
+      /* Backfill last-known values so a sleeping car / offline inverter still shows its
+         last reading on a cold load, instead of a blank tile. */
+      const ids = $configuration.entityIds;
+      void seedRetainedFromHistory([
+        ids.teslaBattery, ids.teslaRange, ids.teslaInteriorTemp, ids.teslaOutsideTemp,
+        ids.teslaCharging, ids.teslaChargingCable, ids.teslaLock, ids.teslaChargeLimit,
+      ]);
     };
 
-    init();
+    const initWeather = async () => {
+      try {
+        location = ($configuration.providerFactory.requiresLocation && ($configuration.location || (await Location.fromGeolocation()))) || undefined;
+        provider = $configuration.providerFactory.fromParams($configuration.providerParams, location) || new OpenMeteoProvider(location || $configuration.location!);
+        refresh();
+      } catch (err) {
+        error = err instanceof Error ? err.message : String(err);
+      }
+    };
+
+    void initHomeAssistant();
+    void initWeather();
+
 
     return () => {
       darkMediaQuery.removeEventListener('change', onThemeChange);
       activities.forEach(event => {
-        window.removeEventListener(event, resetInactivityTimer);
+        window.removeEventListener(event, resetInactivityTimer, { capture: true });
       });
       clearTimeout(refreshTimeout);
     };
   });
 </script>
 
-<main class="text-gray-800 dark:text-gray-50 text-sm md:text-base min-h-screen bg-gray-50 dark:bg-gray-800 overflow-hidden font-sans">
+<main class="text-gray-800 dark:text-gray-50 text-sm md:text-base min-h-app bg-gray-50 dark:bg-gray-800 font-sans">
   {#if !activeDetails}
     <Dashboard 
-        {weather} 
+        {weather}
+        weatherError={error}
         onWeatherClick={() => openDetails('weather')} 
         onSettingsClick={() => openDetails('settings')}
         onTeslaClick={() => openDetails('tesla')} 
@@ -147,27 +166,27 @@
         onCallMomClick={() => openDetails('call-mom')}
     />
   {:else if activeDetails === 'weather'}
-    <DetailsOverlay onClose={closeAllDetails}>
+    <DetailsOverlay title="Weather" onClose={closeAllDetails}>
         <WeatherDetails {weather} {error} />
     </DetailsOverlay>
   {:else if activeDetails === 'tesla'}
-    <DetailsOverlay onClose={closeAllDetails}>
+    <DetailsOverlay title="Tesla" onClose={closeAllDetails}>
         <TeslaDetails />
     </DetailsOverlay>
   {:else if activeDetails === 'solar'}
-    <DetailsOverlay onClose={closeAllDetails}>
+    <DetailsOverlay title="Energy" onClose={closeAllDetails}>
         <EnergyFlowDetails />
     </DetailsOverlay>
   {:else if activeDetails === 'climate'}
-    <DetailsOverlay onClose={closeAllDetails}>
+    <DetailsOverlay title="Climate" onClose={closeAllDetails}>
         <ClimateDetails />
     </DetailsOverlay>
   {:else if activeDetails === 'camera'}
-    <DetailsOverlay onClose={closeAllDetails} compact>
+    <DetailsOverlay title="Camera" onClose={closeAllDetails} compact>
         <CameraDetails />
     </DetailsOverlay>
   {:else if activeDetails === 'settings'}
-    <DetailsOverlay onClose={closeAllDetails} center>
+    <DetailsOverlay title="Settings" onClose={closeAllDetails} center>
         <SettingsDetails onSave={closeAllDetails} />
     </DetailsOverlay>
   {:else if activeDetails === 'call-dad'}

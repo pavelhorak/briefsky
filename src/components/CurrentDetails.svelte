@@ -6,8 +6,7 @@
   import Conditions from './primitives/Conditions.svelte';
   import ConditionsIcon from './primitives/ConditionsIcon.svelte';
   import Temperature from './primitives/Temperature.svelte';
-  import Wind, { kphToMs } from './primitives/Wind.svelte';
-  import { formatWindSpeed } from '../Formatting';
+  import Wind from './primitives/Wind.svelte';
   import RelativeHumidity from './primitives/RelativeHumidity.svelte';
   import UVIndex from './primitives/UVIndex.svelte';
   import Distance from './primitives/Distance.svelte';
@@ -17,7 +16,6 @@
 
   export let current: CurrentWeather;
   export let weather: Weather | undefined = undefined;
-  export let mode: 'summary' | 'details' = 'details';
   export let onIconClick: (() => void) | undefined = undefined;
 
   let className: string = '';
@@ -37,51 +35,6 @@
 
 <div class={className}>
   {#if current}
-    {#if mode === 'summary'}
-      <div class="flex flex-col h-full">
-        <div class="flex items-center justify-between mb-2">
-          <div class="text-xs font-semibold opacity-50 tracking-[0.2em]">WEATHER</div>
-          <ConditionsIcon size="small" value={current.conditions_icon} />
-        </div>
-
-        <div class="flex items-center gap-4 mb-6">
-          <ConditionsIcon size="large" value={current.conditions_icon} />
-          <div class="text-8xl sm:text-[96px] font-normal leading-none"><Temperature value={current.temperature} /></div>
-          <div class="ml-8">
-            <div class="text-xs opacity-50 uppercase tracking-widest mb-1">Wind</div>
-            <div class="text-5xl font-normal leading-none flex items-center whitespace-nowrap">
-              <span>{formatWindSpeed(kphToMs(current.wind_speed))}</span>
-              <span class="text-2xl opacity-50 ml-2">m/s</span>
-              <Icon icon="wi:wind-deg" class="text-3xl opacity-60 ml-3" style="transform: rotate({(current.wind_direction - 180).toFixed(0)}deg)" />
-            </div>
-          </div>
-        </div>
-
-        <div class="flex-1 grid grid-cols-3 gap-6 content-center">
-          {#if weather?.indoor_temperatures}
-            {@const t = weather.indoor_temperatures}
-            <div>
-              <div class="text-xs opacity-50 uppercase tracking-widest mb-1">Living</div>
-              <div class="text-5xl font-normal leading-none">
-                {#if t.living_room !== undefined}<Temperature value={t.living_room} />{:else}--{/if}
-              </div>
-            </div>
-            <div>
-              <div class="text-xs opacity-50 uppercase tracking-widest mb-1">Garage</div>
-              <div class="text-5xl font-normal leading-none">
-                {#if t.garage !== undefined}<Temperature value={t.garage} />{:else}--{/if}
-              </div>
-            </div>
-            <div>
-              <div class="text-xs opacity-50 uppercase tracking-widest mb-1">Roof</div>
-              <div class="text-5xl font-normal leading-none">
-                {#if t.roof !== undefined}<Temperature value={t.roof} />{:else}--{/if}
-              </div>
-            </div>
-          {/if}
-        </div>
-      </div>
-    {:else}
       <div class="grid grid-rows-2 grid-flow-col justify-center items-center mt-2 mb-4">
         <div class="row-span-2 mr-2">
           {#if onIconClick}
@@ -142,6 +95,5 @@
           </div>
         {/if}
       </div>
-    {/if}
   {/if}
 </div>

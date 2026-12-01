@@ -67,6 +67,15 @@ export const batteryState = derived([entities, configuration], ([$entities, $con
   return 'idle' as const;
 });
 
+/* Battery switched off (e.g. stored for winter, Deye set to "No Batt"). The inverter keeps
+   replaying the last SOC/temperature, so detect it from the terminal voltage instead: a 48 V
+   LFP pack never sits below ~44 V, a disconnected input reads ~12 V. Unknown voltage → assume connected. */
+const BATTERY_PRESENT_MIN_V = 40;
+export const isBatteryDisconnected = derived([entities, configuration], ([$entities, $configuration]) => {
+  const v = parseFloat($entities[$configuration.entityIds.batteryVoltage]?.state ?? '');
+  return Number.isFinite(v) && v < BATTERY_PRESENT_MIN_V;
+});
+
 export const isBatteryCharging = derived(batteryState, ($s) => $s === 'charging');
 export const isBatteryDischarging = derived(batteryState, ($s) => $s === 'discharging');
 

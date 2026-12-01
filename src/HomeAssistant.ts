@@ -112,18 +112,32 @@ export function teslaSleep(
 
 let conn: Connection | null = null;
 
+/** Link state for the UI. 'connecting' only before the first attempt resolves, so the
+    dashboard doesn't flash an offline warning on every load. */
+export type HaStatus = 'connecting' | 'connected' | 'offline';
+export const haStatus = writable<HaStatus>('connecting');
+
+const RETRY_MS = 15000;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
 export async function connect(url: string, token: string) {
+  clearTimeout(retryTimer);
   if (conn) {
     conn.close();
+    conn = null;
   }
 
-  if (!url || !token) return;
+  if (!url || !token) {
+    haStatus.set('offline');
+    return;
+  }
 
   const cleanUrl = url.replace(/\/$/, '');
   try {
     const auth = createLongLivedTokenAuth(cleanUrl, token);
     conn = await createConnection({ auth });
     connection.set(conn);
+    haStatus.set('connected');
 
     subscribeEntities(conn, (hassEntities) => {
       entities.set(hassEntities);
@@ -140,12 +154,24 @@ export async function connect(url: string, token: string) {
       });
     });
 
+    /* The library reconnects on its own and fires 'ready' when it is back. */
+    const live = conn;
     conn.addEventListener('disconnected', () => {
       connection.set(null);
+      haStatus.set('offline');
+    });
+    conn.addEventListener('ready', () => {
+      connection.set(live);
+      haStatus.set('connected');
     });
   } catch (err) {
     console.error('HA Connection: FAILED', err);
+    conn = null;
     connection.set(null);
+    haStatus.set('offline');
+    /* The first connect has no built-in retry — keep trying so a panel that booted while
+       HA was restarting recovers by itself. */
+    retryTimer = setTimeout(() => void connect(url, token), RETRY_MS);
   }
 }
 

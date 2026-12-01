@@ -13,7 +13,14 @@
     "deploy": "bash scripts/deploy.sh"
   },
   "devDependencies": {
+    "@iconify-json/ix": "^1.2.14",
+    "@iconify-json/mdi": "^1.2.3",
+    "@iconify-json/mingcute": "^1.2.10",
+    "@iconify-json/radix-icons": "^1.2.6",
+    "@iconify-json/simple-icons": "^1.2.102",
+    "@iconify-json/wi": "^1.2.1",
     "@iconify/svelte": "^4.0.2",
+    "@iconify/utils": "^3.1.7",
     "@popperjs/core": "^2.11.6",
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
     "@tsconfig/svelte": "^5.0.0",

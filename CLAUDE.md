@@ -38,16 +38,17 @@ Note: HA serves static files with `Cache-Control: max-age=2678400` (31 days). Af
 
 ```
 App.svelte                    — Root: routing, theme, refresh loop, inactivity timer, PWA install prompt
-├── Dashboard.svelte          — Level 1: dual layout (landscape 16x10 grid / portrait flowing grid)
-│   ├── WeatherSummaryTile    — 8x5 weather (temp, wind, humidity, dew point, sunrise/sunset)
-│   ├── Calendar Tile         — 4x5 live clock (day, weekday, month, HH:mm)
-│   ├── Control Tile          — 4x5 2x2 grid (Camera, Settings, Theme, Fireplace toggle)
-│   ├── SensorTile            — Generic sensor tile (Climate, Energy, Tesla)
-│   └── Switches Tile         — 4x5 2x2 grid (Garage light, Garage door, Outdoor light, Gate)
-├── DetailsOverlay.svelte     — Shared overlay wrapper (click/swipe to close, compact mode for camera)
-└── *Details.svelte           — Level 2: full-screen overlays (15s auto-close)
+├── Dashboard.svelte          — Level 1: one set of cards, two arrangements (kiosk grid / stacked column)
+│   ├── Header                — Clock + date, "Home Assistant offline" chip, call / camera / settings / theme
+│   ├── SwitchPill ×7         — Garage door + Gate (press-and-hold), lights, fireplace, hot water boost, car climate
+│   ├── WeatherSummaryTile    — Icon + temperature + wind (no conditions text), high/low/feels in the header; rain %, garage/roof below — units grey and smaller
+│   ├── Energy card           — EnergyFlowDiagram (wide) + virtual battery balance; battery node greys out as "off" when battery voltage < 40 V (isBatteryDisconnected)
+│   ├── Climate card          — Room / target / hot water; pressure chip only when out of range
+│   └── Tesla card            — Charge, cabin, plug status, asleep marker
+├── DetailsOverlay.svelte     — Shared overlay wrapper (back bar with title, Esc / backdrop click / swipe-down to close)
+└── *Details.svelte           — Level 2: full-screen overlays (15s auto-close on touch panels only; never for Settings)
     ├── WeatherDetails        — Forecast, charts, daily summaries
-    ├── TeslaDetails          — Vehicle status & climate control
+    ├── TeslaDetails          — Vehicle status & climate control; opening it calls homeassistant.update_entity (cloud re-poll, never wakes the car)
     ├── EnergyFlowDetails     — Energy flow diagram, today stats, virtual battery, 24h charts (SolarDetails.svelte is unused legacy)
     ├── ClimateDetails        — HVAC controls (setpoint, DHW, water pressure)
     ├── CameraDetails         — MJPEG live stream (compact overlay)
@@ -56,15 +57,18 @@ App.svelte                    — Root: routing, theme, refresh loop, inactivity
 
 ### Responsive Layouts
 
-**Landscape** (min-aspect-ratio 4/3 AND min-width 976px):
-- Fixed 16x10 grid filling full viewport
-- Row 1 (rows 1-5): Weather 8x5 + Calendar 4x5 + Controls 4x5
-- Row 2 (rows 6-10): Climate 4x5 + Energy 4x5 + Tesla 4x5 + Switches 4x5
+One markup, switched by the custom `kiosk:` Tailwind screen — `(min-aspect-ratio: 5/4) and (min-width: 800px) and (min-height: 500px)`. Never name a screen `landscape`/`portrait`: Tailwind's built-in orientation variants shadow it. The same query is repeated in `src/app.postcss`.
 
-**Portrait** (everything else):
-- Flowing grid: `grid-cols-2 sm:grid-cols-3`
-- Weather tile spans full width, other tiles are square with `aspect-square`
-- Scrollable layout
+**Kiosk** (wall tablet, desktop):
+- Fixed 16x10 grid filling the viewport (`h-app` = `--app-h`, the measured `innerHeight` set in main.ts — CSS vh/dvh are unreliable on Android tablets)
+- Row 1: header · Rows 2-6: Weather 8x5 + Energy 8x5 · Rows 7-9: Climate 8x3 + Tesla 8x3 · Row 10: switch pills
+- **Fluid root font size**: `clamp(11px, min(1.25vw, 2vh), 32px)` — designed at 1280x800 = 16px. Everything is rem-based, so the whole UI (detail pages included) scales with the screen. **Use rem / Tailwind scale sizes, never arbitrary px** (`text-[28px]` will not scale).
+
+**Stacked** (phones, portrait tablets, narrow windows):
+- Single scrolling column, max-w-4xl: header, switch pills (2 or 4 per row), then the cards
+- Root font `clamp(12.5px, 2.6vw, 18px)` only while the dashboard is showing (`html.on-dashboard`)
+
+Only use column/row spans that exist: Tailwind ships `col-span-1..12` and `col-span-full` — `col-span-16` silently does nothing.
 
 ### Key Patterns
 
@@ -74,6 +78,8 @@ App.svelte                    — Root: routing, theme, refresh loop, inactivity
 - **Home Assistant** (`src/HomeAssistant.ts`): WebSocket for real-time entity state, REST API for 24h history charts. Service workers only work over HTTPS (Cloudflare tunnel) or localhost.
 - **Formatting** (`src/Formatting.ts`): Centralized display rules — temperature (adaptive decimals), wind, percentage, energy (W/kW auto-scaling), kWh amounts. All formatters handle `null`/`undefined`/`NaN` gracefully, returning `'--'`.
 - **Virtual Battery** (`src/VirtualBattery.ts`): Reproduces the utility's net-metering balance (`balance = statement balance + grid export − grid import`) from HA long-term statistics (`recorder/statistics_during_period`, monthly period) on the cumulative `inverter_total_energy_import/export` meters, topped up with live meter states. Seeded via `vbSeedDate`/`vbSeedBalance` config (Settings → Home Assistant tab), updated from each utility statement. Refreshes on HA connect + every 5 min. Balance shown in the landscape Energy tile header (battery icon + integer kWh) and as a card with monthly flows in EnergyFlowDetails. Validated against the June 2026 statement: inverter meters read ~1–2% above the distribution meter (balance within ~0.5%/month).
+- **HA link status** (`haStatus` store): `connecting` | `connected` | `offline`. Offline shows a header chip and dims HA-fed values; the first connect retries every 15 s. Weather and HA initialise independently.
+- **Icons**: bundled at build time by `bundleIcons()` in `vite.config.ts` (scans `src/` for `'prefix:name'` literals, subsets `@iconify-json/*`). Keep icon names as string literals; a new icon set needs its `@iconify-json/<prefix>` dev dependency, otherwise it falls back to the online API.
 - **PWA Install**: `beforeinstallprompt` event captured in App.svelte, deferred prompt stored on `window.__briefsky_deferred_prompt`, triggered via "Install App" button in Settings.
 
 ### Design Standards
@@ -81,40 +87,21 @@ App.svelte                    — Root: routing, theme, refresh loop, inactivity
 - **Metric units only**: Celsius, m/s, kPa, mm
 - **Monochrome details pages**: No functional colors (red/green/blue) in Level 2 views
 - **Color scheme**: Light = `bg-gray-50` / `text-gray-800`, Dark = `bg-gray-800` / `text-gray-50`
-- **Active switch tiles**: Invert to opposite theme color
+- **Active switch pills**: Invert to opposite theme color; spinner until HA confirms the new state
 - **Grid**: 16-column custom Tailwind grid, `gap-2`, `p-2`, `rounded-2xl`
 - **Touch feedback**: `active:scale-[0.97]` on tiles, swipe-down-to-close on detail overlays
 
-### Icon & Text Sizes (Dashboard — 2x original)
+### Dashboard type scale (rem — scales with the fluid root)
 
-**Weather Tile:**
 | Element | Size |
 |---------|------|
-| Condition icon | component `size="large"` |
-| Temperature | `text-8xl` / `text-[96px]` |
-| Wind/Humidity/Dew point/Sunrise icons | `text-[34px]` |
-| Wind direction icon | `text-[55px]` |
-| Wind/Humidity/Dew point/Sunrise values | `text-[26px]` / `text-[28px]` |
-
-**Calendar Tile:**
-| Element | Size |
-|---------|------|
-| Day of month | `text-8xl` |
-| Weekday / Month | `text-2xl` |
-| Time (HH:mm) | `text-4xl` |
-
-**Sensor Tiles (Climate, Energy, Tesla):**
-| Element | Size |
-|---------|------|
-| Main icon | `text-6xl` (60px) |
-| Sensor row icons | `text-[2.8em]` |
-| Sensor values | `text-4xl` (36px) |
-| Sensor units | `text-2xl` (24px) |
-
-**Control Tile & Switches Tile:**
-| Element | Size |
-|---------|------|
-| Icons | `text-6xl` (60px) |
+| Clock | `text-5xl` |
+| Weather icon / outdoor temperature (kiosk) | `14rem` / `7rem` (`6rem` for 5-char values like `-4.2°`); wind stacked to their right |
+| Weather rain / garage / roof, wind value (kiosk) | `text-6xl`, units `text-3xl` |
+| Climate & Tesla values (kiosk) | `text-7xl`, units `text-4xl` |
+| Energy battery node | power below the icon, SOC % + temperature above |
+| Card / value labels | `text-xs` uppercase, tracked |
+| Switch pills | min-height `3.5rem`, icon `1.75rem`, label `text-base` |
 
 ### File Organization
 
@@ -136,8 +123,7 @@ src/
 │   ├── *Details.svelte       — Full-screen detail pages
 │   ├── *Tile.svelte          — Dashboard tile components
 │   └── primitives/           — Reusable building blocks
-│       ├── SensorTile.svelte — Sensor tile template (centered content, max-w-[280px] rows)
-│       ├── SwitchTile.svelte — Toggle tile template
+│       ├── SwitchPill.svelte — Dashboard switch (inverted when on, pending spinner, optional press-and-hold)
 │       ├── HourlyLineChart   — SVG chart (line + bar, multi-dataset)
 │       └── Temperature, Wind, Pressure, etc. — Formatted value displays
 ```

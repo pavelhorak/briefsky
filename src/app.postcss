@@ -14,7 +14,39 @@ body {
   touch-action: manipulation;
 }
 
+/* Fluid root size. Every Tailwind size is rem-based, so scaling the root scales the whole UI.
+
+   Stacked dashboard (phones, portrait tablets): cards are designed ~620px wide at 16px.
+   Only while the dashboard is showing — detail pages keep the browser's default size. */
+html.on-dashboard {
+  font-size: clamp(12.5px, 2.6vw, 18px);
+}
+
+/* Kiosk: designed at 1280x800 with a 16px root (= 1.25vw = 2vh), and scales to whatever
+   screen it fills — an 8" tablet or a 4K monitor. Detail pages scale with it.
+   Keep the query in sync with the `kiosk` screen in tailwind.config.cjs. */
+@media (min-aspect-ratio: 5/4) and (min-width: 800px) and (min-height: 500px) {
+  html,
+  html.on-dashboard {
+    font-size: clamp(11px, min(1.25vw, 2vh), 32px);
+    /* 2% of the measured visible height (see --app-h in main.ts), not of 100vh */
+    font-size: clamp(11px, min(1.25vw, calc(var(--app-h, 100vh) * 0.02)), 32px);
+  }
+}
+
 @layer utilities {
+  /* Visible viewport height: --app-h is measured in main.ts; dvh/vh are only fallbacks */
+  .h-app {
+    height: 100vh;
+    height: 100dvh;
+    height: var(--app-h, 100dvh);
+  }
+  .min-h-app {
+    min-height: 100vh;
+    min-height: 100dvh;
+    min-height: var(--app-h, 100dvh);
+  }
+
   .safe-area-pad {
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);

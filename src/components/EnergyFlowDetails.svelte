@@ -3,7 +3,7 @@
   import { getContext, onMount } from 'svelte';
   import { configuration } from '../Configuration';
   import { entities } from '../HomeAssistant';
-  import { consumptionEntityId, gridEntityId } from '../EnergyState';
+  import { consumptionEntityId, gridEntityId, isBatteryDisconnected } from '../EnergyState';
   import { formatEnergy, formatKilowattHours } from '../Formatting';
   import { virtualBattery, refreshVirtualBattery } from '../VirtualBattery';
   import EnergyFlowDiagram from './EnergyFlowDiagram.svelte';
@@ -108,13 +108,14 @@
         <div class="flex items-center gap-2 mb-2">
           <Icon icon="mdi:battery" class="text-2xl text-emerald-500 dark:text-emerald-300" />
           <span class="font-semibold text-sm md:text-base">Battery</span>
+          {#if $isBatteryDisconnected}<span class="ml-auto text-xs md:text-sm uppercase tracking-wide opacity-60">off</span>{/if}
         </div>
         <div class="text-2xl md:text-3xl font-bold">{kwh(todayDischarge)}<span class="text-sm md:text-base opacity-60 ml-1">kWh</span></div>
         <div class="text-[11px] md:text-xs opacity-60 uppercase tracking-wide mb-2">Discharged</div>
         <div class="space-y-0.5 text-xs md:text-sm">
           <div class="flex justify-between"><span class="opacity-70">Charged</span><span>{kwh(todayCharge)} kWh</span></div>
           <div class="flex justify-between"><span class="opacity-70">SOH</span><span>{batterySoh == null ? '--' : batterySoh.toFixed(1) + '%'}</span></div>
-          <div class="flex justify-between"><span class="opacity-70">Temp</span><span>{batteryTemp == null ? '--' : batteryTemp.toFixed(1) + '°C'}</span></div>
+          <div class="flex justify-between"><span class="opacity-70">Temp</span><span>{batteryTemp == null || $isBatteryDisconnected ? '--' : batteryTemp.toFixed(1) + '°C'}</span></div>
           <div class="flex justify-between"><span class="opacity-70">Capacity</span><span>{batteryCapacity ?? '--'} {attr(ids.batteryCapacity,'unit_of_measurement') ?? 'kWh'}</span></div>
         </div>
       </div>
@@ -159,7 +160,7 @@
             <Icon icon="mdi:battery-plus-variant" class="text-2xl text-violet-500 dark:text-violet-300" />
             <span class="font-semibold text-sm md:text-base">Virtual Battery</span>
           </div>
-          <span class="text-[10px] md:text-xs opacity-60 uppercase">since {$configuration.vbSeedDate}</span>
+          <span class="text-[10px] md:text-xs opacity-60 uppercase">since {$virtualBattery.seedDate ?? $configuration.vbSeedDate}</span>
         </div>
         <div class="grid grid-cols-3 gap-2 mt-1">
           <div>

@@ -4,11 +4,20 @@
   import Icon from '@iconify/svelte';
   import { Button, Toggle } from 'flowbite-svelte';
   import { formatTemperature } from '../Formatting';
-  import { getContext, onDestroy } from 'svelte';
+  import { getContext, onDestroy, onMount } from 'svelte';
 
   const closeOverlay = getContext<() => void>('overlay-close');
 
   $: ids = $configuration.entityIds;
+
+  /* Opening the page asks HA to re-poll the Tesla cloud now instead of waiting for the next
+     scheduled update. Any one entity refreshes the shared coordinator. Deliberately does NOT
+     press the wake button: a sleeping car stays asleep (waking it drains its battery). */
+  onMount(() => {
+    callService('homeassistant', 'update_entity', {
+      entity_id: [ids.teslaBattery, ids.teslaClimate, ids.teslaLock, ids.teslaChargingCable],
+    }).catch((err) => console.warn('briefsky: Tesla refresh failed', err));
+  });
   $: climate = $entities[ids.teslaClimate];
 
   /* Retained readers — fall back to the last usable value while the car is asleep.
@@ -139,6 +148,20 @@
   async function toggleLock(entity_id: string, locked: boolean) {
     await callService('lock', locked ? 'unlock' : 'lock', { entity_id });
   }
+
+  let confirmUnlock = false;
+  let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+  function onLockTap() {
+    clearTimeout(confirmTimer);
+    if (locked && !confirmUnlock) {
+      confirmUnlock = true;
+      confirmTimer = setTimeout(() => (confirmUnlock = false), 4000);
+      return;
+    }
+    confirmUnlock = false;
+    void toggleLock(ids.teslaLock, locked);
+  }
+  onDestroy(() => clearTimeout(confirmTimer));
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -272,12 +295,14 @@
       </h2>
 
       <div class="grid grid-cols-2 gap-3 mb-4">
-        <button onclick={() => toggleLock(ids.teslaLock, locked)} class="p-3 rounded-2xl bg-gray-50 dark:bg-gray-700/50 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors text-left">
+        <!-- A real control, unlike the read-only chips below: bordered like the other buttons,
+             and unlocking the car takes a second, confirming tap. Locking is immediate. -->
+        <button onclick={onLockTap} class="p-3 rounded-2xl border border-gray-800 dark:border-gray-50 hover:bg-black/5 dark:hover:bg-white/5 active:scale-[0.98] transition text-left {confirmUnlock ? 'bg-gray-800 text-gray-50 dark:bg-gray-50 dark:text-gray-800' : ''}">
           <div class="flex items-center gap-2">
             <Icon icon={locked ? 'mdi:lock' : 'mdi:lock-open-variant'} class="text-2xl" />
             <div>
               <div class="text-xs uppercase opacity-60 font-bold">Doors</div>
-              <div class="font-bold">{locked ? 'Locked' : 'Unlocked'}</div>
+              <div class="font-bold">{confirmUnlock ? 'Tap again to unlock' : locked ? 'Locked' : 'Unlocked — tap to lock'}</div>
             </div>
           </div>
         </button>

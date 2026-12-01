@@ -26,7 +26,7 @@
 <div on:click|stopPropagation class={classNames('cursor-default mx-auto', $configuration.layout === Layout.Split ? 'max-w-[1464px] px-4' : 'container')}>
   {#if weather}
     <div class="mb-4 md:mb-6 px-6">
-      <CurrentDetails current={weather.current} {weather} mode="details" onIconClick={closeOverlay} />
+      <CurrentDetails current={weather.current} {weather} onIconClick={closeOverlay} />
     </div>
 
     <div class={$configuration.layout === Layout.Split ? 'grid grid-cols-1 lg:grid-cols-2 gap-8 mt-4 items-start' : ''}>

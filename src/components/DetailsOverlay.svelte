@@ -1,14 +1,16 @@
 <script lang="ts">
   import { setContext, type Snippet } from 'svelte';
+  import Icon from '@iconify/svelte';
 
   interface Props {
     onClose: () => void;
     children: Snippet;
     center?: boolean;
     compact?: boolean;
+    title?: string;
   }
 
-  let { onClose, children, center = false, compact = false }: Props = $props();
+  let { onClose, children, center = false, compact = false, title = '' }: Props = $props();
 
   setContext<() => void>('overlay-close', onClose);
 
@@ -38,17 +40,31 @@
   }
 </script>
 
+<!-- Tapping the backdrop or swiping down still closes, but neither is discoverable (least of
+     all with a mouse), so every page also gets the same visible back bar. -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
-    role="button"
-    tabindex="0"
-    class="fixed inset-0 z-50 bg-gray-50 dark:bg-gray-800 overflow-y-auto cursor-pointer backdrop-blur-md {center ? 'flex items-center justify-center' : ''}"
+    class="fixed inset-0 z-50 bg-gray-50 dark:bg-gray-800 overflow-y-auto safe-area-pad flex flex-col"
     onclick={onClose}
-    onkeydown={(e) => (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') && onClose()}
     ontouchstart={onTouchStart}
     ontouchend={onTouchEnd}
 >
-    <div class="{center ? 'w-full' : ''} {compact ? 'py-2' : 'py-2 md:py-4'}">
-        {@render children()}
+    <div class="sticky top-0 z-10 flex items-center gap-2 px-2 md:px-4 py-1.5 bg-gray-50/90 dark:bg-gray-800/90 backdrop-blur text-gray-800 dark:text-gray-50">
+        <button
+            onclick={(e) => { e.stopPropagation(); onClose(); }}
+            class="flex items-center gap-1 min-h-[2.75rem] pl-1 pr-4 rounded-full hover:bg-black/5 dark:hover:bg-white/10 active:scale-95 transition"
+            aria-label="Back to dashboard"
+        >
+            <Icon icon="mdi:chevron-left" class="text-3xl" />
+            <span class="text-lg font-medium">{title || 'Back'}</span>
+        </button>
+    </div>
+    <div class="{center ? 'flex-1 flex items-center justify-center' : ''}">
+        <div class="{center ? 'w-full' : ''} {compact ? 'pb-2' : 'pb-2 md:pb-4'}">
+            {@render children()}
+        </div>
     </div>
 </div>
+
+<svelte:window onkeydown={(e) => e.key === 'Escape' && onClose()} />

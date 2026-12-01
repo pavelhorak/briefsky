@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from '@iconify/svelte';
-  import { formatEnergy, formatPercentage } from '../Formatting';
+  import { formatEnergy, formatPercentage, formatTemperature } from '../Formatting';
   import { entities } from '../HomeAssistant';
   import { configuration } from '../Configuration';
   import {
@@ -11,6 +11,7 @@
     batterySoc,
     batteryState,
     isGridImporting,
+    isBatteryDisconnected,
   } from '../EnergyState';
 
   /** When true: smaller nodes, no secondary labels — for the dashboard tile.
@@ -107,7 +108,7 @@
     color: 'text-gray-800 dark:text-gray-50',
   };
   $: batteryFlow = {
-    active: $batteryWatts >= POWER_THRESHOLD && $batteryState !== 'idle',
+    active: !$isBatteryDisconnected && $batteryWatts >= POWER_THRESHOLD && $batteryState !== 'idle',
     keyPoints: $batteryState === 'charging' ? '1;0' : '0;1', // charging: hub→battery, discharging: battery→hub
     duration: durationFromWatts($batteryWatts),
     color: 'text-gray-800 dark:text-gray-50',
@@ -137,6 +138,7 @@
     return Number.isFinite(raw) ? raw : null;
   })();
   $: batteryStoredKwh = batteryCapacityKwh != null ? (batteryCapacityKwh * $batterySoc) / 100 : null;
+  $: batteryTemp = parseFloat($entities[$configuration.entityIds.batteryTemp]?.state ?? '');
 
   /* Node circle sizing — tailwind classes per mode.
      Compact (tile) is ~2x larger than before so values are easily readable. */
@@ -217,15 +219,32 @@
     </div>
 
     <!-- Battery -->
-    <div class="absolute flex flex-col items-center" style="left:{pctX(NODES.battery)}%; top:{pctY(NODES.battery)}%; transform:translate(-50%, -50%);">
+    <div class="absolute flex flex-col items-center transition-opacity {$isBatteryDisconnected ? 'opacity-40' : ''}" style="left:{pctX(NODES.battery)}%; top:{pctY(NODES.battery)}%; transform:translate(-50%, -50%);">
       <div class="{circleSize} rounded-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-600 flex items-center justify-center shadow-sm relative overflow-hidden">
-        <div class="absolute inset-0 bg-gray-500/20 dark:bg-gray-400/20"
-             style="clip-path: inset({Math.max(0, 100 - $batterySoc)}% 0 0 0)"></div>
-        <Icon icon="mdi:battery" class="{iconSize} text-gray-800 dark:text-gray-50 relative" />
+        {#if !$isBatteryDisconnected}
+          <div class="absolute inset-0 bg-gray-500/20 dark:bg-gray-400/20"
+               style="clip-path: inset({Math.max(0, 100 - $batterySoc)}% 0 0 0)"></div>
+        {/if}
+        <Icon icon={$isBatteryDisconnected ? 'mdi:battery-off-outline' : 'mdi:battery'} class="{iconSize} text-gray-800 dark:text-gray-50 relative" />
       </div>
-      <div class="text-center mt-0.5 leading-tight">
-        <div class="font-semibold {valueSize}">{formatPercentage($batterySoc)}<span class="{unitSize} opacity-70 ml-0.5">%</span></div>
-      </div>
+      {#if $isBatteryDisconnected}
+        <!-- Switched off: the inverter's SOC/temperature are frozen leftovers, so show none of them -->
+        <div class="text-center mt-0.5 leading-tight whitespace-nowrap">
+          <div class="font-semibold {valueSize}">off</div>
+        </div>
+      {:else if wide}
+        <!-- Dashboard tile: charge level + temperature above, live power below — like the other nodes -->
+        <div class="absolute bottom-full mb-1 text-center leading-tight whitespace-nowrap">
+          <div class="text-xl md:text-2xl font-medium">{formatPercentage($batterySoc)}<span class="{unitSize} opacity-50 ml-0.5">%</span><span class="ml-3">{formatTemperature(batteryTemp)}</span><span class="{unitSize} opacity-50 ml-0.5">°C</span></div>
+        </div>
+        <div class="text-center mt-0.5 leading-tight whitespace-nowrap">
+          <div class="font-semibold {valueSize} flex items-center justify-center" title={batteryLabel}>{#if batteryArrow}<Icon icon={batteryArrow} class="{unitSize} opacity-60 mr-0.5" />{/if}{$batteryState === 'idle' ? '0' : batteryVal.value}<span class="{unitSize} opacity-70 ml-0.5">{$batteryState === 'idle' ? 'W' : batteryVal.unit}</span></div>
+        </div>
+      {:else}
+        <div class="text-center mt-0.5 leading-tight">
+          <div class="font-semibold {valueSize}">{formatPercentage($batterySoc)}<span class="{unitSize} opacity-70 ml-0.5">%</span></div>
+        </div>
+      {/if}
     </div>
 
     <!-- Home (bottom node) -->

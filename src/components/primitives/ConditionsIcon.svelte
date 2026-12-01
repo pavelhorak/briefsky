@@ -41,8 +41,10 @@
   {icon}
   class={`relative ${ICON_ADJUSTMENT_MAP[icon] ?? ''} ` +
     (size === 'small'
-      ? 'text-[30px] sm:text-[36px] -my-1.5'
+      ? 'text-[1.875rem] sm:text-[2.25rem] -my-1.5'
       : size === 'large'
-        ? 'text-[96px] sm:text-[112px] -my-6'
-        : 'text-[154px] sm:text-[180px] -my-10')}
+        ? 'text-[6rem] sm:text-[7rem] -my-6'
+        : size === 'dashboard'
+          ? 'text-[7rem] kiosk:text-[14rem] -my-8 kiosk:-my-14'
+          : 'text-[9.625rem] sm:text-[11.25rem] -my-10')}
 />

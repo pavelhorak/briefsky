@@ -44,6 +44,7 @@ export interface EntityIds {
   batteryTemp: string;
   batterySoh: string;
   batteryCapacity: string;
+  batteryVoltage: string;
   todaySolarProduction: string;
   todayBatteryCharge: string;
   todayBatteryDischarge: string;
@@ -115,6 +116,7 @@ export const DEFAULT_ENTITY_IDS: EntityIds = {
   batteryTemp: 'sensor.inverter_battery_temperature',
   batterySoh: 'sensor.inverter_battery_soh',
   batteryCapacity: 'sensor.inverter_battery_capacity',
+  batteryVoltage: 'sensor.inverter_battery_voltage',
   todaySolarProduction: 'sensor.inverter_today_production',
   todayBatteryCharge: 'sensor.inverter_today_battery_charge',
   todayBatteryDischarge: 'sensor.inverter_today_battery_discharge',

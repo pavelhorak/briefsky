@@ -3,6 +3,7 @@
   import { AutoExpand, Layout, loadConfiguration, storeConfiguration, Theme } from '../Configuration';
   import type { Configuration } from '../Configuration';
   import { hardReload } from '../AutoUpdate';
+  import { resolveSeed, saveSeedToServer, refreshVirtualBattery } from '../VirtualBattery';
 
   export let onSave: () => void;
 
@@ -34,10 +35,20 @@
   let ecowittApiKey: string = currentConfiguration.ecowittApiKey;
   let ecowittMac: string = currentConfiguration.ecowittMac;
   let useEcowitt: boolean = currentConfiguration.useEcowitt;
-  let vbSeedDate: string = currentConfiguration.vbSeedDate;
-  let vbSeedBalance: string = currentConfiguration.vbSeedBalance.toString();
+  /* Virtual battery seed is shared through Home Assistant helpers; prefill from there when present */
+  const initialSeed = resolveSeed();
+  let vbSeedDate: string = initialSeed.date;
+  let vbSeedBalance: string = initialSeed.balance.toString();
+  let vbError = '';
+  let saving = false;
 
-  function handleSave() {
+  async function handleSave() {
+    if (saving) return;
+    const seedDate = vbSeedDate || initialSeed.date;
+    const parsedBalance = parseFloat(vbSeedBalance);
+    const seedBalance = Number.isFinite(parsedBalance) ? parsedBalance : initialSeed.balance;
+    const seedChanged = seedDate !== initialSeed.date || seedBalance !== initialSeed.balance;
+
     let configuration: Configuration = {
       ...currentConfiguration,
       autoexpand,
@@ -52,11 +63,28 @@
       ecowittApiKey,
       ecowittMac,
       useEcowitt,
-      vbSeedDate: vbSeedDate || currentConfiguration.vbSeedDate,
-      vbSeedBalance: Number.isFinite(parseFloat(vbSeedBalance)) ? parseFloat(vbSeedBalance) : currentConfiguration.vbSeedBalance,
+      // Kept as this device's fallback in case Home Assistant is unreachable
+      vbSeedDate: seedDate,
+      vbSeedBalance: seedBalance,
     };
 
+    // Push the seed to HA when it was edited, or when this device still holds the only copy
+    if (seedChanged || initialSeed.source === 'device') {
+      saving = true;
+      vbError = '';
+      try {
+        await saveSeedToServer(seedDate, seedBalance);
+      } catch (err) {
+        console.error('Saving virtual battery seed to Home Assistant failed', err);
+        vbError = `Could not save the virtual battery to Home Assistant: ${(err as { message?: string })?.message ?? err}. Creating the helpers the first time needs an admin user's token.`;
+        saving = false;
+        return;
+      }
+      saving = false;
+    }
+
     storeConfiguration(configuration);
+    void refreshVirtualBattery();
     onSave();
   }
 </script>
@@ -126,6 +154,10 @@
           <Label for="vb-seed-balance" class="mb-2">Virtual Battery — Balance on Statement Date (kWh)</Label>
           <Input id="vb-seed-balance" type="number" step="0.001" bind:value={vbSeedBalance} placeholder="308.972" />
         </div>
+        <p class="text-xs opacity-60">
+          {initialSeed.source === 'server' ? 'Shared with all devices through Home Assistant.' : 'Not yet in Home Assistant. Saving will create the shared helpers.'}
+        </p>
+
       </div>
     </TabItem>
     <TabItem title="Ecowitt">
@@ -156,6 +188,16 @@
         <Button on:click={handleInstall} color="alternative" class="text-gray-500 dark:text-gray-400">Install App</Button>
       {/if}
     </div>
-    <Button on:click={handleSave} color="primary" class="px-8">Save Changes</Button>
+    <Button on:click={handleSave} color="primary" class="px-8" disabled={saving}>{saving ? 'Saving…' : 'Save Changes'}</Button>
   </div>
+  <!-- Screen diagnostics: what this device's browser actually reports (layout troubleshooting) -->
+  <p class="mt-4 text-xs opacity-50">
+    Screen {window.innerWidth}×{window.innerHeight} · DPR {window.devicePixelRatio} ·
+    {CSS.supports('height', '100dvh') ? 'dvh' : 'no dvh'} ·
+    {window.matchMedia('(min-aspect-ratio: 5/4) and (min-width: 800px) and (min-height: 500px)').matches ? 'kiosk' : 'stacked'} layout ·
+    {navigator.userAgent.match(/Chrome\/[\d]+/)?.[0] ?? ''}
+  </p>
+  {#if vbError}
+    <p class="mt-3 text-sm text-red-600 dark:text-red-400">{vbError}</p>
+  {/if}
 </div>
